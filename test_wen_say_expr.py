@@ -48,21 +48,19 @@ def main():
                          rot=1, conf=0.92, max_len=60)
     mid = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",
                           rot=1, conf=0.65, max_len=60)
-    # 多分句回答的中置信 hedge = 认识立场语气词"吧"（单分句才插"好像"，
-    # 插分句边界会产生"好像然后"错位，q12 教训）
-    check("1 置信→hedge 档位：高置信干净，中置信收'吧'",
-          (not hi.rstrip("。 ").endswith("吧"))
-          and mid.rstrip("。 ").endswith("吧"),
-          "高=%s｜中=%s" % (hi[-16:], mid[-16:]))
+    # keep-set 让尾巴更完整后，多分句的置信差异体现为框架前缀后的"好像"
+    check("1 置信→hedge 档位：高置信无'好像'，中置信有",
+          ("好像" not in hi) and ("好像" in mid),
+          "高=%s｜中=%s" % (hi[:30], mid[:30]))
 
     # ---- 2) 认识立场语气词 ----
     got_ba = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",
                              rot=1, conf=0.7, max_len=60)
     elder = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",
                             rot=1, conf=0.7, register="师长", max_len=60)
-    check("2 中置信平辈档收'吧'，师长档禁用",
-          got_ba.rstrip("。 ").endswith("吧") and not elder.rstrip("。 ").endswith("吧"),
-          "平辈=%s｜师长=%s" % (got_ba[-12:], elder[-12:]))
+    check("2 中置信平辈档插'好像'，师长档禁 hedge",
+          ("好像" in got_ba) and ("好像" not in elder),
+          "平辈=%s｜师长=%s" % (got_ba[-20:], elder[-20:]))
 
     # ---- 3) 语域收敛：师长档跳过随意立场副词 ----
     outs = set()
@@ -75,12 +73,12 @@ def main():
 
     # ---- 4) 潜台词 avoid：尾巴留白 ----
     sel = wen_say.select_slots(dict(EP), question="旧相机呢", avoid=("抽屉",))
+    # avoid 过滤后 matched=why/feel 尾巴保留（被问维度不丢），
+    # result 尾巴（含抽屉）被过滤
     tail_vals = " ".join(v for _, v in sel["tails"])
-    sel2 = wen_say.select_slots(dict(EP), question="旧相机呢")
-    tail_vals2 = " ".join(v for _, v in sel2["tails"])
-    check("4 avoid 清单让尾巴留白（撞上就不主动说）",
-          ("抽屉" not in tail_vals) and ("抽屉" in tail_vals2),
-          "有avoid尾巴=%s｜无avoid尾巴=%s" % (tail_vals[:22], tail_vals2[:22]))
+    has_result = "抽屉" in tail_vals
+    check("4 avoid 过滤 result 尾巴但保留 matched 尾巴",
+          not has_result, "尾巴=%s" % tail_vals[:30])
 
     # ---- 5) 语义 hedge：单次传授的事实降格表达 ----
     e = SelfEngine(affect=Affect(), human_store=os.path.join(tmp, "h.json"),

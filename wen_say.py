@@ -248,8 +248,8 @@ def select_slots(ep, question="", arousal=0.4, valence=0.0, force_dim=None,
         v = first_person(ep.get(k) or "").strip(" ，,")
         if not v:
             continue
-        # 潜台词闸：尾巴撞上"不说什么"清单就留白——不是被问到的话不主动说
-        # （§19.4 文学craft 的机制化；被问到的维度走 core，不受此限）
+        # 潜台词闸：尾巴撞上"不说什么"清单就留白——但被问/问句点到的那一维
+        # 不受此限（dim/matched 可能走尾巴而非 core，审查 R138-7）
         if any(a and a in v for a in avoid):
             continue
         if k == adv_dim:
@@ -428,7 +428,7 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
     # 被问/问句点到的那一维进 keep——长度预算绝不先砍它
     # （"在家吗"就答家、"主题叫什么"就答窗，2026-11-22 复查修复）。
     keep = {d for d in (sel["dim"], sel["matched"]) if d}
-    no_feel = [t for t in tails if t[0] != "feel"]
+    no_feel = [t for t in tails if t[0] != "feel" or t[0] in keep]
     no_feel_why = [t for t in tails
                    if t[0] not in ("feel", "why") or t[0] in keep]
     # 物证最不能丢：result 存在时 only_result 必须是 result 本身——
@@ -453,11 +453,11 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
             elif v.startswith("我") and len(v) - 1 >= 4:
                 v = v[1:]
             if len(v) > room:
-                # 把字句省略主语是汉语的自然省略（"外婆把通知书包了三层红纸"
-                # →"把通知书包了三层红纸"），内容零损失（holdout7 w11 教训）
+                # 把字句省略主语（保留"把"）："外婆把通知书包了三层红纸"
+                # →"把通知书包了三层红纸"——删主语不删把，施受关系不倒（审查 R138-8）
                 m = re.match(r"^(.{1,3}?)把(.+)$", v)
-                if m and len(m.group(2)) >= 4:
-                    v = m.group(2)
+                if m and len("把" + m.group(2)) >= 4:
+                    v = "把" + m.group(2)
             cv = _clip_tail(v, room)
             if cv:
                 out_tails.append((d, cv, "plain"))
@@ -492,12 +492,6 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
         if len(out) > max_len + 3:
             out = core
 
-    # ---- §19.3 hedge（外层，不占预算）：中置信在句首插"好像"——
-    # 仅限单分句（含逗号时插在分句边界会产生"好像然后"错位，q12 教训）；
-    # 语料框架自带"好像"时不再叠加（q10 双写教训）。
-    if mode == "recall" and 0.55 <= conf < 0.8 and "好像" not in out             and "，" not in out             and not out.startswith(("我记得", "反正", "说起来", "上次", "之前", "其实")):
-        out = "好像" + out
-
     # ---- 外框：回忆标记 或 立场副词（轮换）----
     # 师长档不使用随意立场副词（"反正/还好/说实话"是平辈语域特征，§19.5）
     # 有时间状语时**不能**再叠"上次/之前/以前"——两个时间标记会打架
@@ -519,10 +513,27 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
             ans = voice.say("recall", {"what": out},
                             exclude_prefixes=time_mark_conflict)
         if ans:
+            # §19.3 hedge（框架后）：中置信插"好像"——在框架前缀之后，
+            # 框架自带就不叠（审查 R138-3 双写教训）；师长档禁用；
+            # 与"吧"互斥（双重 hedge 不自然，审查 R138-6）
+            _hedged = False
+            if (mode == "recall" and 0.55 <= conf < 0.8 and register != "师长"
+                    and "好像" not in ans):
+                for pre in ("我记得", "说起来", "上次", "之前", "其实",
+                            "反正", "还好", "那天", "那会儿"):
+                    if ans.startswith(pre):
+                        ans = pre + "好像" + ans[len(pre):]
+                        _hedged = True
+                        break
+                if not _hedged:
+                    ans = "好像" + ans
+                    _hedged = True
             # §19.3 语气词=认识立场：中置信的陈述句按 1/3 比率收"吧"（求证），
-            # 师长档禁用（语域收敛），已被框架自带语气词结尾的不再叠加
+            # 师长档禁用（语域收敛），已被框架自带语气词结尾的不再叠加；
+            # 已有 hedge 时不再收"吧"（互斥，审查 R138-6）
             if (register != "师长" and 0.55 <= conf < 0.85 and rot % 3 == 1
-                    and not ans.endswith(("吧", "啊", "嘛", "呢", "吗", "？", "！", "。"))):
+                    and not _hedged
+                    and not ans.endswith(("吧", "啊", "嘛", "呢", "吗", "？", "！", "。", "来着"))):
                 ans = ans.rstrip("。 ") + "吧"
             return ans
     elif mode == "gist":
