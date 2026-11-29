@@ -50,7 +50,8 @@ def build_prompt(intent):
     if intent.get("register") == "师长":
         parts.append("对师长说话：不用语气词收尾，不用随意立场副词。")
     parts.append("禁止出现这些表达：%s" % "、".join(BANNED_PATTERNS[:6]))
-    parts.append("用户说：%s" % (intent.get("question") or ""))
+    q = re.sub(r"[\r\n\t]+", " ", str(intent.get("question") or ""))[:200]
+    parts.append("用户说：%s" % q)
     return "\n".join(parts)
 
 

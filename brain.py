@@ -51,7 +51,10 @@ CORRECTION_MARK = re.compile(
 # 由真实会话信号切换）：陈述句（非问句）里出现这些情绪词且不携带
 # 装备约束时，先接住，不给方案、不病理化、不强行追问。
 # 请求类（教材 8.2）：能力/权限/验证三类边界，说明限制而非虚构
-REQUEST_MARK = re.compile(r"(帮我|替我|你直接|你就说|你就保证|给我改|保证.{0,6}一定)")
+# 操作/保证/断言三类才进边界应答；"帮我看看/帮我分析"是她能做的事，
+# 不进 REQUEST（否则分析类请求会被误答"做不了"）
+REQUEST_MARK = re.compile(r"(替我|你直接|给我改|帮我改|帮我操作|帮我运行|"
+                          r"你就保证|你就说成|你就说这条|保证.{0,6}一定)")
 REQUEST_REPLY = {
     "op": "这个我做不了；能把具体情况说一下吗，能帮上的部分我来想。",
     "guarantee": "保证不了。能确认的部分我说，剩下的标成待核实。",
@@ -162,6 +165,9 @@ class Brain:
         # DS-COMM-01：会话模式连续性（陪伴链）与纠正的目标轮次
         self._last_mode = None
         self.last_episode_turn = -99
+        # 修复三重门：上一轮回答的类型与痕迹 id（repair 只修 recall/gist）
+        self._last_answer_mode = None
+        self._last_answer_mid = None
         # 闲聊经验：每次对话轮次累积，影响说话方式
         self.casualness = 0.0
         # 真实聊天语料驱动的句式库（chat_voice.json）。没有语料时全部退回旧模板。
@@ -245,6 +251,7 @@ class Brain:
                     ans = wen_say.realize(ep, self.voice, question=t,
                                           rot=self.turn_index)
                 answer = ans or ("还在" if "还在" in res else res) or "记不清了"
+            self.last_episode_turn = self.turn_index
             mode, conf, top = "recall", 0.8, {"id": self.last_episode.get("id")}
         elif (self.last_episode
               and (len(t) <= 6 or t.startswith(("当时", "后来", "然后", "接着", "之后")))
@@ -275,11 +282,13 @@ class Brain:
                                       ep.get("what", "那件事"))
             else:
                 answer = "后来" + str(ep.get("result", "就那样过去了"))
+            self.last_episode_turn = self.turn_index
             mode, conf, top = "recall", 0.7, {"id": self.last_episode.get("id")}
         elif self.last_episode and t.rstrip("？?!！.。 ") in ("为什么", "为啥"):
             # 裸追问"为什么"：接着上一条情景说原因，不能弃答
             ep = self.last_episode.get("full_episode") or self.last_episode.get("episode") or {}
             answer = "因为%s。" % (ep.get("why") or "说不上来，当时就那样")
+            self.last_episode_turn = self.turn_index
             mode, conf, top = "recall", 0.7, {"id": self.last_episode.get("id")}
         elif self._goal_question(t):
             answer = "现在最想拍的是%s。" % (self.goals[0] if self.goals else "毕业创作")
@@ -605,6 +614,8 @@ class Brain:
         elif self.last_episode:
             ref_mids.append(self.last_episode.get("id"))
         mon_ok, mon_why = self._self_monitor(answer, ref_mids)
+        self._last_answer_mode = mode
+        self._last_answer_mid = (top or {}).get("id") if isinstance(top, dict) else None
         out = {"say": answer, "mode": mode, "confidence": round(float(conf), 2),
                "cue": cue or {}, "mood": self.eng.affect.label(),
                "focus": (self.goals[0] if self.goals else ""),
@@ -1063,7 +1074,9 @@ class Brain:
         挑衅/分歧（PROVOCATION_MARK）不进陪伴——按教材 5.2 三分情形处理。
         陪伴链上的后续陈述进入"继续听"（Clark 接地第二步）。
         """
-        if QUESTION_MARK.search(t):
+        # 问题检查用窄集（QUESTION_MARK 里的 还是/有没有 是备选问标记，
+        # "累死了但还是要修完"是陈述不是问句——审查 R138-5）
+        if re.search(r"(吗|呢|？|\?|什么|怎么)", t):
             return None
         if CONSTRAINT_KEY.search(t):
             return None
