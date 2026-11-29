@@ -165,7 +165,12 @@ def match_field(ep, question):
     if len(q) < 2:
         return None
     best, best_len = None, 0
-    for k in ("why", "result", "feel", "where", "when"):
+    # 迭代顺序 = 并列时的优先序：result 在前（物证最不能丢，R138 only_result
+    # 同款原则）。问"外婆见到通知书了吗"，why="外婆想亲手摸通知书"与
+    # result="外婆把通知书包了三层红纸"都与问句重合"通知书"三字——
+    # 问"见到…了吗"问的是**下文**（她把它怎么样了），动机只是补充。
+    # 并列让 result 胜出，答案就带上红纸，而不是停在动机层。
+    for k in ("result", "why", "feel", "where", "when"):
         v = str(ep.get(k) or "")
         if not v:
             continue

@@ -86,7 +86,11 @@ def _identity_themes(events, links=()):
     """
     texts = []
     for ev in events:
-        s = "".join(str(ev.get(k) or "") for k in ("what", "result", "feel"))
+        # R144 复查：身份主题只来自她**做什么**（what/result），不含 feel——
+        # feel 是她的状态不是身份内容；计算版情绪类别化后（"平淡"遍布日常），
+        # feel 二字片段会在多条事件间凑满支持度，把情绪词立成身份主题
+        # （重建店实测：identity_core 混入"平淡"）。
+        s = "".join(str(ev.get(k) or "") for k in ("what", "result"))
         if s:
             texts.append(s)
     support = {}

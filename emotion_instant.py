@@ -81,20 +81,31 @@ _STRONG_NEG_RE = re.compile("|".join(_NEG_STRONG))
 _NOVELTY_RE = re.compile("|".join(_NOVELTY))
 
 # ---------- 概念化：情境线索 → 感受词（先命中先得，无命中落象限默认） ----------
+# R144 复查修正：
+#   - 裸字歧义清零（死→死亡|病亡；挨→挨骂|挨批——"挨着坐"不是挨骂）
+#   - **个人化 cue 加门控**（_PERSONAL_CUES）："录取→狂喜/落榜→崩塌"这类
+#     以她为主体的类别，新闻类世界事件不该触发（"录取分数线公布"是新闻，
+#     不是她考上）。门控 = _selfdef 或 _key（世界层的结构标注桥）。
+#   - 非个人 cue（地震→慌、发烧→担心）新闻触发是正确的，不门控。
 _FEEL_CUES = (
-    ("落榜|没考|挂科", "崩塌"),
-    ("去世|死|病危", "空"),
-    ("分手", "空"),
     ("摔|裂|坏|冲坏|被盗", "心疼"),
-    ("骂|吵|误会|挨", "委屈"),
-    ("录取|金榜|考上", "狂喜"),
-    ("获奖|得奖|表扬|夸", "开心"),
+    ("骂|吵架|误会", "委屈"),
     ("发烧|住院", "担心"),
     ("地震|火灾|塌方", "慌"),
+)
+_PERSONAL_CUES = (
+    ("落榜|没考|挂科", "崩塌"),
+    ("去世|死亡|病亡|病危", "空"),
+    ("分手", "空"),
+    ("录取|金榜|考上", "狂喜"),
+    ("获奖|得奖|表扬|夸", "开心"),
+)
+# 氛围 cue：情境的典型底色，但不覆盖强负核心情感（v ≤ -0.3 时跳过）
+_ATMO_CUES = (
     ("第一次.*冲卷|第一次.*暗房", "震动"),
     ("暗房|冲洗|冲卷|显影|底片", "专注"),
     ("深夜|夜里", "静"),
-    ("挤|堵|迟", "烦"),
+    ("挤|堵|迟到", "烦"),
 )
 _QUADRANT_FEEL = {
     ("pos", "hi"): ("兴奋", "发热", "开心"),
@@ -200,16 +211,30 @@ def _domain_valence(eng, ep, text):
     return 0.0, 0.0
 
 
-def _feel_label(text, v, a):
-    """概念化：先按情境线索，无命中按 (效价, 唤醒) 象限取默认词。"""
+def _feel_label(text, v, a, is_personal=False):
+    """概念化：三级——个人化类别 → 情境类别 → 氛围类别（让位核心情感）。
+
+    is_personal（_selfdef/_key 桥）时才允许个人化类别（录取→狂喜、
+    落榜→崩塌）——新闻里的"录取分数线"不该让她"狂喜"。
+    氛围 cue（深夜→静、暗房→专注）只在核心情感不强负（v > -0.3）时生效：
+    "改图改到深夜累死了"是失落不是"静"（R144 复查）。
+    """
+    if is_personal:
+        for pat, feel in _PERSONAL_CUES:
+            if re.search(pat, text):
+                return feel
     for pat, feel in _FEEL_CUES:
         if re.search(pat, text):
             return feel
+    if v > -0.3:
+        for pat, feel in _ATMO_CUES:
+            if re.search(pat, text):
+                return feel
     quad = ("pos" if v >= 0.3 else "neg" if v <= -0.3 else "mid",
             "hi" if a >= 0.55 else "lo")
     words = _QUADRANT_FEEL[quad]
-    # 同象限多候选按内容微调：负面低唤醒有"没/丢"→ 空，否则闷/失落
-    if quad == ("neg", "lo") and re.search(r"没|丢|空|结束|走", text):
+    # 同象限多候选按内容微调：负面低唤醒有"没/丢/结束/走了"→ 空，否则闷/失落
+    if quad == ("neg", "lo") and re.search(r"没|丢|空|结束|走了|离开", text):
         return words[-1]
     return words[0]
 
@@ -251,7 +276,8 @@ def instantiate(eng, ep, now=None):
         d = 0.2
     elif re.search("|".join(_CONTROL_NEG), text):
         d = -0.2
-    feel = _feel_label(text, v, a)
+    feel = _feel_label(text, v, a,
+                       is_personal=bool(ep.get("_selfdef") or ep.get("_key")))
     # --- 状态更新（生活牵动心情） ---
     if hasattr(eng, "affect") and eng.affect:
         eng.affect.appraise(v, a * 0.5, d, weight=0.5)

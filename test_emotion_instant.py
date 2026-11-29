@@ -56,10 +56,13 @@ def main():
           set(r) >= {"feel", "valence", "arousal"} and "GARBAGE" not in r["feel"],
           "feel=%s v=%.2f a=%.2f" % (r["feel"], r["valence"], r["arousal"]))
 
-    # ---- 2) 落榜 → 负效价 + 崩塌 ----
+    # ---- 2) 落榜 → 负效价 + 崩塌（个人化 cue 需 _selfdef/_key 桥）----
+    r2 = instantiate(mk_eng(tmp, "e1b"),
+                     dict(W("第一次艺考落榜", "差了三分，在雪里坐了很久"),
+                          _key=True, _selfdef=True), now=T0)
     check("2 落榜 → 负效价高唤醒，概念化'崩塌'",
-          r["valence"] <= -0.5 and r["arousal"] >= 0.55 and r["feel"] == "崩塌",
-          "v=%.2f a=%.2f feel=%s" % (r["valence"], r["arousal"], r["feel"]))
+          r2["valence"] <= -0.5 and r2["arousal"] >= 0.55 and r2["feel"] == "崩塌",
+          "v=%.2f a=%.2f feel=%s" % (r2["valence"], r2["arousal"], r2["feel"]))
 
     # ---- 3) 录取 → 正效价 ----
     e3 = mk_eng(tmp, "e3")
@@ -118,6 +121,37 @@ def main():
           abs(r8["valence"]) <= 0.20,
           "v=%.2f feel=%s（作者原稿 v=0.7/郑重，越界值不再被读取）"
           % (r8["valence"], r8["feel"]))
+
+    # ---- 9) R144 复查：氛围 cue 让位核心情感（深夜崩溃≠"静"）----
+    e9 = mk_eng(tmp, "e9")
+    r9 = instantiate(e9, W("改图改到深夜", "今天真是累死了，腰酸背痛"), now=T0)
+    check("9 '深夜累死了' → 负性词而非氛围'静'",
+          r9["feel"] in ("累", "闷", "失落", "焦躁", "烦", "紧张", "空"),
+          "feel=%s" % r9["feel"])
+    r9b = instantiate(mk_eng(tmp, "e9b"),
+                      W("夜里听雨", "雨声很轻，屋里很安静"), now=T0)
+    check("9b 平静的深夜 → '静'（氛围 cue 正常生效）",
+          r9b["feel"] == "静", "feel=%s" % r9b["feel"])
+
+    # ---- 10) R144 复查：个人化 cue 对新闻事件不触发 ----
+    e10 = mk_eng(tmp, "e10")
+    news = {"who": "老师", "where": "教室", "when": "上午",
+            "what": "老师讲了今年的录取分数线", "result": "比去年涨了两分",
+            "_key": False}
+    r10 = instantiate(e10, news, now=T0)
+    check("10 新闻里的'录取'→ 不狂喜（个人化 cue 门控）",
+          r10["feel"] != "狂喜", "feel=%s" % r10["feel"])
+    mine = dict(news, what="收到录取通知书", result="妈妈哭了",
+                _key=True, _selfdef=True)
+    r10b = instantiate(mk_eng(tmp, "e10b"), mine, now=T0)
+    check("11 她自己的录取通知书 → 狂喜（门控放行）",
+          r10b["feel"] == "狂喜", "feel=%s" % r10b["feel"])
+
+    # ---- 12) R144 复查："挨着坐"不是"挨骂" ----
+    e12 = mk_eng(tmp, "e12")
+    r12 = instantiate(e12, W("同桌挨着坐", "一起看了一节课的书"), now=T0)
+    check("12 '挨着坐' → 不委屈（歧义清零）",
+          r12["feel"] != "委屈", "feel=%s" % r12["feel"])
 
     print("=" * 60)
     print("结果：%d / %d 项通过" % (sum(PASS), len(PASS)))

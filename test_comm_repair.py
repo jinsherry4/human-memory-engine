@@ -79,6 +79,17 @@ def main():
     o8 = b.turn("你说的不对， cortisol 是皮质醇")
     check("5 无情景目标的纠正不产生虚假认错", o8["mode"] != "repair", o8["say"][:30])
 
+    # ---- 6) R144 复查：WH 让步护栏——wh 词在让步框架里是倾诉不是提问 ----
+    o9 = b.turn("我不知道为什么就是难受")
+    check("6a '不知道为什么…难受'→陪伴（不是问句）", o9["mode"] == "empathy",
+          "%s %s" % (o9["mode"], o9["say"][:20]))
+    o10 = b.turn("考驾照科目二你练了多久")
+    check("6b 无让步框架的 wh 问句→不进陪伴（h24 教训保持）",
+          o10["mode"] != "empathy", o10["mode"])
+    o11 = b.turn("累死了但还是要修完")
+    check("6c '还是+要'意志陈述→陪伴（R138-5 保持）", o11["mode"] == "empathy",
+          "%s %s" % (o11["mode"], o11["say"][:20]))
+
     print("=" * 60)
     print("结果：%d / %d 项通过" % (sum(PASS), len(PASS)))
     return 0 if all(PASS) else 1

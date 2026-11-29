@@ -123,6 +123,13 @@ QUESTION_MARK = re.compile(
 # 刻意窄集：不带裸 哪/谁/几（哪天想去/谁在乎 是陈述用法，R138 收窄教训）。
 WH_Q = re.compile(r"(多久|多少|几次|几回|哪里|哪些|为什么|为啥|干嘛|咋|哪年)")
 WH_CONCESS = re.compile(r"(不管|无论)[^，。]{0,6}(多久|多少|几次|几回)")
+# R144 复查：WH 让步——wh 词出现在这些框架里是倾诉不是提问
+# （"不知道为什么就是难受"是情绪陈述，"哪里都不想去"是否定意志，
+#  都该进陪伴分支，不该被 h24 教训的问句防护误伤）
+WH_STEM = re.compile(r"(不知道|说不清|说不上来|搞不懂|天知道|鬼知道)[^，。]{0,6}(为什么|为啥|咋|哪)")
+WH_SCOPE = re.compile(r"(哪里|谁|什么)[^，。]{0,3}(都|也)")
+# "还是+意志词"是陈述（"累死了但还是要修完"），不是选择问（"喝茶还是咖啡"）
+WH_STILL = re.compile(r"还是(要|得|想|必须|先|没|不)")
 RELATION_MARK = re.compile(r"(还是|越|关系|影响|区别|决定|取决于)")
 KNOWLEDGE_Q = re.compile(r"(什么是|什么叫|何为|是什么|你知道.{0,10}吗|谁提出的|的定义|原理是)")
 # 世界知识探针："你听说过X吗/你关注过X吗"问的是公共事实，不是私人往事
@@ -574,7 +581,8 @@ class Brain:
                                     ans = self.voice.say("deny", {})
                                     answer = ans if ans else "这件事我没有记忆，不能编。"
                                     mode, conf = "abstain", 0.0
-                        elif not QUESTION_MARK.search(t) and self._empathy_statement(t):
+                        elif (not QUESTION_MARK.search(t) or WH_STEM.search(t)
+              or WH_SCOPE.search(t) or WH_STILL.search(t)) and self._empathy_statement(t):
                             # 陪伴模式（DS-COMM-01 第四章）：规则与实践都没接住的
                             # 情绪陈述句——接住，不给方案、不追问、不病理化。
                             # 放在规则之后：她学过的应对策略是自己的话（§9），
@@ -1080,12 +1088,17 @@ class Brain:
         挑衅/分歧（PROVOCATION_MARK）不进陪伴——按教材 5.2 三分情形处理。
         陪伴链上的后续陈述进入"继续听"（Clark 接地第二步）。
         """
-        # 问题检查用窄集（QUESTION_MARK 里的 还是/有没有 是备选问标记，
-        # "累死了但还是要修完"是陈述不是问句——审查 R138-5）
-        if re.search(r"(吗|呢|？|\?|什么|怎么)", t):
+        # 问题检查（R144 复查分层）：吗/呢/？无条件是问句；
+        # 什么/怎么 与无问号 wh 问句可被 WH 让步豁免——
+        # "不知道为什么就是难受"是倾诉不是提问（WH_STEM），
+        # "哪里都不想去"是意志陈述（WH_SCOPE），
+        # 而 h24"你练了多久"没有任何让步框架 → 照旧按问句处理。
+        concede = bool(WH_STEM.search(t) or WH_SCOPE.search(t))
+        if re.search(r"(吗|呢|？|\?)", t):
             return None
-        # 无问号 wh 问句不是陈述（h24："你练了多久"→"确实"= 陪伴劫持问句）
-        if WH_Q.search(t) and not WH_CONCESS.search(t):
+        if re.search(r"(什么|怎么)", t) and not concede:
+            return None
+        if (WH_Q.search(t) and not WH_CONCESS.search(t) and not concede):
             return None
         if CONSTRAINT_KEY.search(t):
             return None
