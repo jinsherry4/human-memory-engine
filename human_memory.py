@@ -731,9 +731,21 @@ class HumanMemory:
         # （历史教训 p07：cue.what="爸爸说摄影没出路" 被挤到 top-3 之外）。
         # 命中后直接置顶：被点名的记忆不该被复刷优势挤掉
         # （提取练习的富者愈富不该改写命名检索，Tulving 编码特异性）。
+        # R143 补：**整字段同名**（cue.what 与某条记忆的 what 完全相等，≥4 字
+        # 防"买东西"这类泛词）也算点名——线索一字不差就是那件事的名字，
+        # 不该因 RS 陈旧被弱相关记忆挤出（q05 教训："初中开学"恰好 4 字
+        # 过不了 ≥6 字闸，m211 被黑板报记忆压住）。同名优先于包含，只置顶一条。
         cue_chars = sum(len(str(v)) for v in cue.values())
         what_cue = str(cue.get("what") or "")
-        if cue_chars >= 6 and what_cue:
+        named_row = None
+        if what_cue and len(what_cue) >= 4:
+            for row in scored:
+                m = row[5]
+                tw = str((m.get("full_episode") or m.get("episode") or {}).get("what") or "")
+                if tw == what_cue and row[3] >= 0.98:
+                    named_row = row
+                    break
+        if named_row is None and what_cue and cue_chars >= 6:
             for row in scored:
                 m = row[5]
                 tw = str((m.get("full_episode") or m.get("episode") or {}).get("what") or "")
@@ -741,9 +753,11 @@ class HumanMemory:
                     continue
                 if row[3] < 0.98:
                     continue
-                named = _mk_result(row)
-                results = [named] + [r for r in results if r["id"] != named["id"]]
+                named_row = row
                 break
+        if named_row is not None:
+            named = _mk_result(named_row)
+            results = [named] + [r for r in results if r["id"] != named["id"]]
 
         # ---- 过门 ----
         # 线索的"信息量"不等于字段个数：单字段但取值长且逐字命中，
