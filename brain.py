@@ -117,6 +117,12 @@ EPISODE_MARK = re.compile(
 VERB_GUO = re.compile(r"[\u4e00-\u9fa5]{1,3}过")
 QUESTION_MARK = re.compile(
     r"(吗|呢|什么|哪|谁|几|怎么|多少|还是|是否|要不要|能否|有没有|？|\?)")
+# 无问号 wh 问句（holdout h24 教训："考驾照科目二你练了多久"没有任何
+# 问句标记 → 被陪伴分支当陈述接住，回了"确实"）。这类问句必须走认知管线。
+# 不管/无论 引导的让步从句是陈述（"不管多久我都等"），不算问句。
+# 刻意窄集：不带裸 哪/谁/几（哪天想去/谁在乎 是陈述用法，R138 收窄教训）。
+WH_Q = re.compile(r"(多久|多少|几次|几回|哪里|哪些|为什么|为啥|干嘛|咋|哪年)")
+WH_CONCESS = re.compile(r"(不管|无论)[^，。]{0,6}(多久|多少|几次|几回)")
 RELATION_MARK = re.compile(r"(还是|越|关系|影响|区别|决定|取决于)")
 KNOWLEDGE_Q = re.compile(r"(什么是|什么叫|何为|是什么|你知道.{0,10}吗|谁提出的|的定义|原理是)")
 # 世界知识探针："你听说过X吗/你关注过X吗"问的是公共事实，不是私人往事
@@ -1077,6 +1083,9 @@ class Brain:
         # 问题检查用窄集（QUESTION_MARK 里的 还是/有没有 是备选问标记，
         # "累死了但还是要修完"是陈述不是问句——审查 R138-5）
         if re.search(r"(吗|呢|？|\?|什么|怎么)", t):
+            return None
+        # 无问号 wh 问句不是陈述（h24："你练了多久"→"确实"= 陪伴劫持问句）
+        if WH_Q.search(t) and not WH_CONCESS.search(t):
             return None
         if CONSTRAINT_KEY.search(t):
             return None

@@ -543,7 +543,8 @@ class HumanMemory:
         for m in self.memories.values():
             if m.get("retired"):
                 continue
-            if m.get("self_defining") or m.get("durable") and self.ss(m) >= 2.0:
+            # 自我定义记忆永不退休；durable 记忆要 SS 巩固到位（≥2.0）才豁免
+            if m.get("self_defining") or (m.get("durable") and self.ss(m) >= 2.0):
                 continue
             if self.rs(m, now) < RETIRE_RS:
                 m["retired"] = True
