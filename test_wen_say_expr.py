@@ -45,12 +45,15 @@ def main():
 
     # ---- 1) hedge 档位 ----
     hi = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",
-                         rot=0, conf=0.92, max_len=60)
+                         rot=1, conf=0.92, max_len=60)
     mid = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",
-                          rot=0, conf=0.65, max_len=60)
-    check("1 置信→hedge 档位：高置信干净，中置信出现'好像'",
-          ("好像" not in hi) and ("好像" in mid),
-          "高=%s｜中=%s" % (hi[:30], mid[:30]))
+                          rot=1, conf=0.65, max_len=60)
+    # 多分句回答的中置信 hedge = 认识立场语气词"吧"（单分句才插"好像"，
+    # 插分句边界会产生"好像然后"错位，q12 教训）
+    check("1 置信→hedge 档位：高置信干净，中置信收'吧'",
+          (not hi.rstrip("。 ").endswith("吧"))
+          and mid.rstrip("。 ").endswith("吧"),
+          "高=%s｜中=%s" % (hi[-16:], mid[-16:]))
 
     # ---- 2) 认识立场语气词 ----
     got_ba = wen_say.realize(dict(EP), VOICE, question="旧相机呢", mode="recall",

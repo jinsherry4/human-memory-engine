@@ -431,7 +431,10 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
     no_feel = [t for t in tails if t[0] != "feel"]
     no_feel_why = [t for t in tails
                    if t[0] not in ("feel", "why") or t[0] in keep]
-    only_result = [t for t in tails if t[0] == "result" or t[0] in keep][:1]
+    # 物证最不能丢：result 存在时 only_result 必须是 result 本身——
+    # matched=why 的 keep 保护只作用于 no_feel_why，不许顶掉物证
+    # （冻结套件 f41/f44 教训：why 顶掉 result 丢掉公告栏/举杯）
+    only_result = [t for t in tails if t[0] == "result"][:1]
 
     def _clipped(tail_list):
         """截短尾巴而不是整条丢——物证最不能丢（阶梯原文）。
@@ -489,14 +492,11 @@ def realize(ep, voice, question="", arousal=0.4, valence=0.0, mode="recall",
         if len(out) > max_len + 3:
             out = core
 
-    # ---- §19.3 hedge（外层，不占预算）：中置信在首分句后插"好像"----
-    # 放在预算梯度的核心位会挤掉尾巴（c15 抽屉/m24 挂的教训），故在外层插入
-    if mode == "recall" and 0.55 <= conf < 0.8 and "好像" not in out             and not out.startswith(("我记得", "反正", "说起来", "上次", "之前", "其实")):
-        if "，" in out[:16]:
-            _i = out.index("，") + 1
-            out = out[:_i] + "好像" + out[_i:]
-        else:
-            out = "好像" + out
+    # ---- §19.3 hedge（外层，不占预算）：中置信在句首插"好像"——
+    # 仅限单分句（含逗号时插在分句边界会产生"好像然后"错位，q12 教训）；
+    # 语料框架自带"好像"时不再叠加（q10 双写教训）。
+    if mode == "recall" and 0.55 <= conf < 0.8 and "好像" not in out             and "，" not in out             and not out.startswith(("我记得", "反正", "说起来", "上次", "之前", "其实")):
+        out = "好像" + out
 
     # ---- 外框：回忆标记 或 立场副词（轮换）----
     # 师长档不使用随意立场副词（"反正/还好/说实话"是平辈语域特征，§19.5）

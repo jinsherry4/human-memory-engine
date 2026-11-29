@@ -18,6 +18,8 @@ import re
 import time
 
 from chat_realizer import Realizer
+import wen_generate
+import os as _os
 from chat_voice import ChatVoice, first_person
 import wen_say
 from practice_engine import (
@@ -167,6 +169,9 @@ class Brain:
         # 表面实现器（本地训练的小模型）：只负责"怎么说"。默认关闭——
         # 设 WEN_VOICE_MODEL=<模型目录> 才启用；没装 torch 或模型不在就自动退回模板。
         self.realizer = Realizer()
+        # §19 第二梯：两段式生成器开关（WEN_LLM_URL 指向 OpenAI 兼容端点才启用；
+        # 未启用时零行为变化——全部走 wen_say 语料层）
+        self.generator_enabled = bool(_os.environ.get("WEN_LLM_URL"))
 
     # ================================================================
     # 主入口：固定优先级竞争管道
@@ -396,45 +401,71 @@ class Brain:
                             # 改成：先答被问的那一维 + 1-2 个有画面感的细节，
                             # 时间/地点做成句首状语从句（"三月的时候…"）。
                             ep = m.get("episode") or m.get("full_episode") or {}
-                            ans = None
-                            mech = None
                             # §19 表达意图三参：置信→hedge 档位；
                             # 语域由问句对象推断；avoid=潜台词清单（不主动说）
                             reg = self._register(t)
                             avoid = self._avoid_topics(t)
                             conf_v = max(0.6, float(meta.get("confidence", 0.75)))
-                            if self.realizer is not None and self.realizer.enabled:
-                                # 本地训练的小模型：只把槽位说成人话，不负责说什么。
-                                # 只喂 select_slots 选好的 2-3 层（问句问到的那一维
-                                # + 1-2 条尾巴从句），不喂全部 7 个槽位：
-                                # 喂全了模型要自己决定说什么、说到哪，闸门面积也最大
-                                # （实测 28 次尝试只采用 1 次）。
-                                mech = wen_say.realize(
-                                    ep, self.voice, question=t,
-                                    arousal=m.get("arousal", 0.4),
-                                    valence=m.get("valence", 0.0),
-                                    mode="recall", rot=self.turn_index,
-                                    conf=conf_v, register=reg, avoid=avoid)
-                                sel = wen_say.select_slots(
-                                    ep, question=t,
-                                    arousal=m.get("arousal", 0.4),
-                                    valence=m.get("valence", 0.0), avoid=avoid)
-                                slots = {"what": sel["core"]}
-                                if sel["adv"]:
-                                    slots[sel["adv"][0]] = sel["adv"][1]
-                                for d, v in sel["tails"]:
-                                    slots[d] = v
-                                # 机械版整句当"合法字符参照集"：槽位少之后
-                                # "然后/所以/挺/有点"这类连接词容易被误判成编造
-                                ans = self.realizer.realize("recall", slots,
-                                                           allow_text=mech)
-                            if not ans:
-                                ans = mech if mech is not None else wen_say.realize(
-                                    ep, self.voice, question=t,
-                                    arousal=m.get("arousal", 0.4),
-                                    valence=m.get("valence", 0.0),
-                                    mode="recall", rot=self.turn_index,
-                                    conf=conf_v, register=reg, avoid=avoid)
+                            ans = None
+                            mech = None
+                            gen_answer = None
+                            if self.generator_enabled:
+                                # §19 第二梯：表达意图 → 生成器 → 双硬闸。
+                                # 闸失败即回退语料层——生成器只负责措辞，
+                                # 说什么、能不能说，由心智层与闸门决定。
+                                intent = {
+                                    "name": "雯",
+                                    "age": int(self.eng.dev_age or 20),
+                                    "question": t, "max_len": 24,
+                                    "event_refs": [dict(ep)],
+                                    "affect": self.eng.affect.label(),
+                                    "confidence": conf_v,
+                                    "register": reg, "avoid": avoid,
+                                }
+                                gen_answer = wen_generate.generate(intent)
+                                if gen_answer:
+                                    catalog = [((mm.get("episode") or {}).get("what") or "")
+                                               for mm in self.eng.memories.values()]
+                                    ok, _w = wen_generate.fact_gate(
+                                        gen_answer, [ep.get("what") or ""], catalog)
+                                    sok, _s = wen_generate.style_gate(gen_answer)
+                                    if not (ok and sok):
+                                        gen_answer = None
+                            if gen_answer:
+                                ans = gen_answer
+                            else:
+                                if self.realizer is not None and self.realizer.enabled:
+                                    # 本地训练的小模型：只把槽位说成人话，不负责说什么。
+                                    # 只喂 select_slots 选好的 2-3 层（问句问到的那一维
+                                    # + 1-2 条尾巴从句），不喂全部 7 个槽位：
+                                    # 喂全了模型要自己决定说什么、说到哪，闸门面积也最大
+                                    # （实测 28 次尝试只采用 1 次）。
+                                    mech = wen_say.realize(
+                                        ep, self.voice, question=t,
+                                        arousal=m.get("arousal", 0.4),
+                                        valence=m.get("valence", 0.0),
+                                        mode="recall", rot=self.turn_index,
+                                        conf=conf_v, register=reg, avoid=avoid)
+                                    sel = wen_say.select_slots(
+                                        ep, question=t,
+                                        arousal=m.get("arousal", 0.4),
+                                        valence=m.get("valence", 0.0), avoid=avoid)
+                                    slots = {"what": sel["core"]}
+                                    if sel["adv"]:
+                                        slots[sel["adv"][0]] = sel["adv"][1]
+                                    for d, v in sel["tails"]:
+                                        slots[d] = v
+                                    # 机械版整句当"合法字符参照集"：槽位少之后
+                                    # "然后/所以/挺/有点"这类连接词容易被误判成编造
+                                    ans = self.realizer.realize("recall", slots,
+                                                               allow_text=mech)
+                                if not ans:
+                                    ans = mech if mech is not None else wen_say.realize(
+                                        ep, self.voice, question=t,
+                                        arousal=m.get("arousal", 0.4),
+                                        valence=m.get("valence", 0.0),
+                                        mode="recall", rot=self.turn_index,
+                                        conf=conf_v, register=reg, avoid=avoid)
                             note = m.get("correction_note")
                             if note and note[:8] not in (ans or ""):
                                 # 被用户纠正过的记忆，再次提起时带上更正——
@@ -1039,6 +1070,10 @@ class Brain:
         if self._is_confirmation(t) or CORRECTION_MARK.search(t):
             return None
         if any(k in t for k in self.PROVOCATION_MARK):
+            return None
+        # "X那次…"是对未发生事件的叙述前提——走情景否定/弃答，不走陪伴
+        # （编造诱饵 q26-q28 教训：陪一个不存在的事件= Accommodating fabrication）
+        if re.search(r"(那次|那回)", t):
             return None
         if self._last_mode == "empathy":
             return "倾听"
